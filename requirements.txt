@@ -1,0 +1,71 @@
+"""
+OpenMed AI — Central configuration
+Reads environment variables and exposes a single `settings` object.
+
+LLM_PROVIDER = "ollama" | "gemini"
+
+Vision routing (prescription / reports):
+  - Strictly online only.
+  - Uses Gemini API automatically when GEMINI_API_KEY is set AND internet is reachable.
+  - No offline fallback for these two specific features.
+"""
+
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+class Settings:
+    # LLM provider for chat / drugs / symptoms: "ollama" (default) or "gemini"
+    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "ollama").lower()
+
+    # Ollama settings
+    OLLAMA_HOST: str = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "llava")
+    # Vision model — must be a multimodal model (e.g. moondream).
+    OLLAMA_VISION_MODEL: str = os.getenv("OLLAMA_VISION_MODEL", "moondream")
+
+    # NVIDIA NIM settings (vision, free at build.nvidia.com)
+    NVIDIA_API_KEY: str = os.getenv("NVIDIA_API_KEY", "")
+
+    def is_ollama(self) -> bool:
+        return self.LLM_PROVIDER == "ollama"
+
+    def has_nvidia_key(self) -> bool:
+        """Return True if an NVIDIA_API_KEY is configured."""
+        return bool(self.NVIDIA_API_KEY.strip())
+
+    def provider_display(self) -> str:
+        if self.is_ollama():
+            return f"Ollama ({self.OLLAMA_MODEL})"
+        return "Unknown"
+
+
+settings = Settings()
+
+
+def get_llm_service():
+    """
+    Returns the appropriate LLM service for chat / drugs / symptoms.
+    """
+    if settings.is_ollama():
+        from services import ollama_service
+        return ollama_service
+    return None
+
+
+def get_vision_service():
+    """
+    Returns the vision service for prescription / report analysis.
+    Uses NVIDIA NIM.
+    """
+    from services.internet import is_online
+    if not is_online():
+        return None, None
+
+    if settings.has_nvidia_key():
+        from services import nvidia_service
+        return nvidia_service, "meta/llama-3.2-11b-vision-instruct"
+
+    return None, None
